@@ -103,11 +103,12 @@ jobs:
         if: steps.has.outputs.android == 'yes'
         run: |
           set -euo pipefail
+          trap 'echo "::error::The build step stopped at its line $LINENO: ${BASH_COMMAND:0:160}"' ERR
           sdk="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           # NDK 27 (the raylib build doesn't take newer NDKs' target names), installed when the runner hasn't got it.
           ndk="$sdk/ndk/27.2.12479018"
           if [ ! -d "$ndk" ]; then
-            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > sdkmanager.log 2>&1 || { tail -5 sdkmanager.log; exit 1; }
+            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > sdkmanager.log 2>&1 || { tail -5 sdkmanager.log | while IFS= read -r l; do echo "::error::sdkmanager: ${l:0:200}"; done; exit 1; }
           fi
           platform="$sdk/platforms/android-34/android.jar"
           [ -f "$platform" ] || platform="$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)/android.jar"
@@ -132,6 +133,7 @@ jobs:
         if: steps.has.outputs.android == 'yes'
         run: |
           set -euo pipefail
+          trap 'echo "::error::Publishing stopped at its line $LINENO: ${BASH_COMMAND:0:160}"' ERR
           gh release view android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create android -R "$GITHUB_REPOSITORY" --title "RoMMO for Android" --latest=false \
               --notes "The newest RoMMO for Android. Installed once, it updates itself from here."
