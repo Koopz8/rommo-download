@@ -1,6 +1,6 @@
 # RoMMO for Android: a new APK after every change to the game (1726).
 #
-# Every 15 minutes this looks at the game's main branch (or the branch named in android-ref.txt, whose change starts a build
+# About every 15 minutes this looks at the game's main branch (or the branch named in android-ref.txt, whose change starts a build
 # at once: how a build of work not merged yet is made for a test). When it has moved past the APK on the "android" release, the game is
 # checked out (it's private: ROMMO_READ_TOKEN, a token that can only read it), built with tools/android/build-apk.sh for
 # phones (arm64) and PC emulators (x86_64), signed with RoMMO's own key (ANDROID_SIGNING: the key's password on the first
@@ -10,7 +10,7 @@ name: Android
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"   # off the quarter hours, which GitHub often delays or skips
   push:
     branches: [main]
     paths: [android-ref.txt, .github/workflows/android.yml]
