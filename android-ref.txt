@@ -1,1 +1,2 @@
 claude/project-thread-ticj98
+# The branch of Koopz8/rommo the Android build job builds (main once the Android pull request has merged).
