@@ -1,2 +1,2 @@
 main
-# The branch of Koopz8/rommo the Android build job builds.
+# The branch of Koopz8/rommo the Android build job builds (a change here starts a build at once).
