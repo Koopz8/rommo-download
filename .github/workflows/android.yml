@@ -48,8 +48,13 @@ jobs:
           echo "::add-mask::$READ_TOKEN"
           ref=$(gh api "repos/$GITHUB_REPOSITORY/contents/android-ref.txt" --jq .content 2>/dev/null | base64 -d 2>/dev/null | tr -d ' \r\n' || true)
           ref="${ref:-main}"
-          head=$(git ls-remote "https://x-access-token:${READ_TOKEN}@github.com/Koopz8/rommo.git" "refs/heads/$ref" | cut -c1-8)
-          [ -n "$head" ] || { echo "::error::Couldn't read the game's $ref branch (is ROMMO_READ_TOKEN still good?)"; exit 1; }
+          token=$(printf '%s' "$READ_TOKEN" | tr -d ' \r\n')
+          if ! said=$(git ls-remote "https://x-access-token:${token}@github.com/Koopz8/rommo.git" "refs/heads/$ref" 2>&1); then
+            said=$(printf '%s' "$said" | sed "s/${token}/***/g" | tr '\n' ' ' | cut -c1-300)
+            echo "::error::Couldn't read Koopz8/rommo with ROMMO_READ_TOKEN (it needs Contents: read on Koopz8/rommo): $said"; exit 1
+          fi
+          head=$(printf '%s\n' "$said" | head -1 | cut -c1-8)
+          [ -n "$head" ] || { echo "::error::Koopz8/rommo has no branch $ref"; exit 1; }
           built=$(gh release download android -R "$GITHUB_REPOSITORY" -p RoMMO-Android.txt -O - 2>/dev/null | sed -n 's/^build=//p' || true)
           echo "$ref is $head, the APK is ${built:-none}"
           if [ "$head" = "$built" ] && [ "${{ inputs.force }}" != "true" ]; then echo "build=no" >> "$GITHUB_OUTPUT"; else echo "build=yes" >> "$GITHUB_OUTPUT"; fi
