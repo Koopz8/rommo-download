@@ -63,7 +63,7 @@ jobs:
 
       - name: Check out the game
         if: steps.newer.outputs.build == 'yes'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: Koopz8/rommo
           ref: ${{ steps.newer.outputs.ref }}
@@ -78,12 +78,12 @@ jobs:
         run: |
           if [ -f rommo/tools/android/build-apk.sh ]; then echo "android=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::${{ steps.newer.outputs.ref }} has no Android build yet"; echo "android=no" >> "$GITHUB_OUTPUT"; fi
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         if: steps.has.outputs.android == 'yes'
         with:
           dotnet-version: "10.0.x"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: steps.has.outputs.android == 'yes'
         with:
           distribution: temurin
@@ -105,14 +105,18 @@ jobs:
           set -euo pipefail
           sdk="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           ndk="$sdk/ndk/27.2.12479018"; [ -d "$ndk" ] || ndk="$(ls -d "$sdk"/ndk/* | sort -V | tail -1)"
+          platform="$sdk/platforms/android-34/android.jar"
+          [ -f "$platform" ] || platform="$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)/android.jar"
+          echo "SDK $sdk: NDK $(basename "$ndk"), $(basename "$(dirname "$platform")"), build-tools $(ls "$sdk/build-tools" | sort -V | tail -1)"
           printf '%s\n' "$SIGNING" | sed -n 1p | tr -d '\r\n' > "$RUNNER_TEMP/pw"
           printf '%s\n' "$SIGNING" | sed -n 2p | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/rommo.keystore"
           echo "::add-mask::$(cat "$RUNNER_TEMP/pw")"
-          export ANDROID_SDK="$sdk" ANDROID_NDK="$ndk" ROMMO_ANDROID_KEYSTORE="$RUNNER_TEMP/rommo.keystore"
+          export ANDROID_SDK="$sdk" ANDROID_NDK="$ndk" ANDROID_PLATFORM="$platform" ROMMO_ANDROID_KEYSTORE="$RUNNER_TEMP/rommo.keystore"
           export ROMMO_ANDROID_KEY_PASSWORD="$(cat "$RUNNER_TEMP/pw")" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
           if ! bash rommo/tools/android/build-apk.sh rommo.duckdns.org:7777 "$PWD/out/RoMMO-Android.apk" > build.log 2>&1; then
             echo "::error::The build failed. Its errors (paths and codes only):"
-            grep -E "error [A-Z]+[0-9]+|error:|FAILED|No Android" build.log | sed -E 's/^.*\/rommo\//rommo\//' | cut -c1-200 | head -30 || true
+            { grep -E "error [A-Z]+[0-9]+|error:|FAILED|No Android|No android" build.log || true; tail -8 build.log; } \
+              | sed -E 's/^.*\/rommo\//rommo\//' | cut -c1-200 | awk '!seen[$0]++' | head -12 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
           tail -1 build.log
