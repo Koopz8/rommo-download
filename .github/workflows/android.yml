@@ -1,0 +1,125 @@
+# RoMMO for Android: a new APK after every change to the game (1726).
+#
+# Every 15 minutes this looks at the game's main branch. When it has moved past the APK on the "android" release, the game is
+# checked out (it's private: ROMMO_READ_TOKEN, a token that can only read it), built with tools/android/build-apk.sh for
+# phones (arm64) and PC emulators (x86_64), signed with RoMMO's own key (ANDROID_SIGNING: the key's password on the first
+# line, the keystore in base 64 on the second), and put on the release as RoMMO-Android.apk with RoMMO-Android.txt beside
+# it. The game reads that note on its title and updates itself. Build output stays in a file: this page is public.
+name: Android
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even if the APK is already the newest"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      READ_TOKEN: ${{ secrets.ROMMO_READ_TOKEN }}
+      SIGNING: ${{ secrets.ANDROID_SIGNING }}
+    steps:
+      - name: Is there a newer game?
+        id: newer
+        run: |
+          set -euo pipefail
+          if [ -z "$READ_TOKEN" ] || [ -z "$SIGNING" ]; then
+            echo "::warning::ROMMO_READ_TOKEN or ANDROID_SIGNING isn't set yet; nothing to build."
+            echo "build=no" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "::add-mask::$READ_TOKEN"
+          head=$(git ls-remote "https://x-access-token:${READ_TOKEN}@github.com/Koopz8/rommo.git" refs/heads/main | cut -c1-8)
+          [ -n "$head" ] || { echo "::error::Couldn't read the game's main branch (is ROMMO_READ_TOKEN still good?)"; exit 1; }
+          built=$(gh release download android -R "$GITHUB_REPOSITORY" -p RoMMO-Android.txt -O - 2>/dev/null | sed -n 's/^build=//p' || true)
+          echo "main is $head, the APK is ${built:-none}"
+          if [ "$head" = "$built" ] && [ "${{ inputs.force }}" != "true" ]; then echo "build=no" >> "$GITHUB_OUTPUT"; else echo "build=yes" >> "$GITHUB_OUTPUT"; fi
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the game
+        if: steps.newer.outputs.build == 'yes'
+        uses: actions/checkout@v4
+        with:
+          repository: Koopz8/rommo
+          ref: main
+          token: ${{ secrets.ROMMO_READ_TOKEN }}
+          path: rommo
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Is it buildable for Android?
+        if: steps.newer.outputs.build == 'yes'
+        id: has
+        run: |
+          if [ -f rommo/tools/android/build-apk.sh ]; then echo "android=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::main has no Android build yet"; echo "android=no" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.has.outputs.android == 'yes'
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-java@v4
+        if: steps.has.outputs.android == 'yes'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache raylib and packages
+        if: steps.has.outputs.android == 'yes'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cache/rommo-android/raylib-5.5
+          key: android-${{ hashFiles('rommo/**/*.csproj', 'rommo/tools/android/raylib-5.5-android.patch') }}
+          restore-keys: android-
+
+      - name: Build the APK
+        if: steps.has.outputs.android == 'yes'
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          ndk="$sdk/ndk/27.2.12479018"; [ -d "$ndk" ] || ndk="$(ls -d "$sdk"/ndk/* | sort -V | tail -1)"
+          printf '%s\n' "$SIGNING" | sed -n 1p | tr -d '\r\n' > "$RUNNER_TEMP/pw"
+          printf '%s\n' "$SIGNING" | sed -n 2p | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/rommo.keystore"
+          echo "::add-mask::$(cat "$RUNNER_TEMP/pw")"
+          export ANDROID_SDK="$sdk" ANDROID_NDK="$ndk" ROMMO_ANDROID_KEYSTORE="$RUNNER_TEMP/rommo.keystore"
+          export ROMMO_ANDROID_KEY_PASSWORD="$(cat "$RUNNER_TEMP/pw")" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+          if ! bash rommo/tools/android/build-apk.sh rommo.duckdns.org:7777 "$PWD/out/RoMMO-Android.apk" > build.log 2>&1; then
+            echo "::error::The build failed. Its errors (paths and codes only):"
+            grep -E "error [A-Z]+[0-9]+|error:|FAILED|No Android" build.log | sed -E 's/^.*\/rommo\//rommo\//' | cut -c1-200 | head -30 || true
+            exit 1
+          fi
+          tail -1 build.log
+          rm -f "$RUNNER_TEMP/pw" "$RUNNER_TEMP/rommo.keystore"
+          echo "apk=https://github.com/${GITHUB_REPOSITORY}/releases/download/android/RoMMO-Android.apk" >> out/RoMMO-Android.txt
+          cat out/RoMMO-Android.txt
+
+      - name: Put it on the download page
+        if: steps.has.outputs.android == 'yes'
+        run: |
+          set -euo pipefail
+          gh release view android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create android -R "$GITHUB_REPOSITORY" --title "RoMMO for Android" --latest=false \
+              --notes "The newest RoMMO for Android. Installed once, it updates itself from here."
+          # The APK first and its note after, so the note never names an APK that isn't there yet.
+          gh release upload android -R "$GITHUB_REPOSITORY" out/RoMMO-Android.apk --clobber
+          gh release upload android -R "$GITHUB_REPOSITORY" out/RoMMO-Android.txt --clobber
+          # The note kept in the repository too: what was built last, and activity that keeps this schedule running.
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/contents/RoMMO-Android.txt" --jq .sha 2>/dev/null || true)
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/RoMMO-Android.txt" \
+            -f message="RoMMO for Android: beta $(sed -n 's/^milestone=//p' out/RoMMO-Android.txt) ($(sed -n 's/^build=//p' out/RoMMO-Android.txt))" \
+            -f content="$(base64 -w0 out/RoMMO-Android.txt)" ${sha:+-f sha="$sha"} >/dev/null
