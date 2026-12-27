@@ -1,6 +1,6 @@
-version=1639726
-milestone=2412
-build=6ff689a9
-size=106824351
-sha256=e065618d9c5363c6424c0c3d644291c2710b36280a99e4e61a612ef2c689e524
+version=1640014
+milestone=2424
+build=e9d6e067
+size=107405983
+sha256=46d4cf1bd85aff5d894a93eafb0ee321c75485544f5c66833a23450726acd125
 apk=https://github.com/Koopz8/rommo-download/releases/download/android/RoMMO-Android.apk
